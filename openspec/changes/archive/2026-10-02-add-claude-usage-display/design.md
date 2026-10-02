@@ -95,7 +95,7 @@ The built-in footer and sidebar then hide `$` on their own, because their condit
 
 - Snapshot state lives in a Solid signal. Setup calls `client.rpc(ClaudeUsage).get()`, and `events.on("updated")` replaces the signal. The unsubscribe goes in the plugin cleanup.
 - **Footer:** `ui.slot({ append: "prompt.footer.status", render })`. The render returns `null` when the spec says to hide the indicator. Otherwise it returns a single `<text>` with one `<span>` per segment, colored by severity, and `wrapMode="none"` and `flexShrink={0}`, matching the built-in `/btw` contribution.
-- **Sidebar:** `ui.slot({ append: "sidebar.content", render })`, with a bold `Claude usage` header like the built-in `Context` block. Window rows are sorted 5h, 7d, then the rest in Meridian's order.
+- **Sidebar:** `ui.slot({ append: "sidebar.content", render })`, with a bold `Claude usage` header like the built-in `Context` block. Window rows are sorted 5h, 7d, then the rest in Meridian's order. The block box is `width="100%"`; its measured width (`ref` plus `onSizeChange`) is passed to `sidebarRows` as `FormatContext.width`. `format.ts` sizes the bar to the columns left after the widest label and the widest percentage-and-reset text, and rows render with `wrapMode="none"`.
 - **Colors:** `theme.text.muted` for normal values, `theme.text.feedback.warning.base` for the warning band, and `theme.text.feedback.error.base` for the error band. The built-in MCP sidebar uses the same tokens.
 - **Currency:** formatted with `Intl.NumberFormat(undefined, { style: "currency", currency })`, defaulting to `USD` when Meridian doesn't report a currency.
 - All formatting lives in `format.ts`, which is pure and unit-tested against the spec scenarios.
@@ -121,5 +121,7 @@ Rollback: remove the plugin entry and restart the service. Prices for new turns 
 
 ## Open Questions
 
-- What unit does Meridian use for `extraUsage.usedCredits` and `monthlyLimit`: currency units or cents? Check against a live `/v1/usage/quota` response during implementation and convert in `meridian.ts`. The spec only requires an amount in the reported currency.
-- Does `ctx.integration.connection.resolve` return a bare string or a structured credential for the `anthropic` API-key connection? Inspect the result at implementation time and extract the key either way.
+- ~~What unit does Meridian use for `extraUsage.usedCredits` and `monthlyLimit`?~~ Partially resolved: the live `/v1/usage/quota` response has `extraUsage` `{isEnabled:false, monthlyLimit:0, usedCredits:0, utilization:null, currency:"USD"}` because extra usage is disabled on this account, so the unit cannot be observed. Meridian passes Anthropic's values through, which are minor units, so `meridian.ts` divides by 100 (`EXTRA_USAGE_MINOR_UNIT_DIVISOR`) and a test covers the conversion. Re-check if an account with extra usage enabled becomes available.
+- ~~Does `ctx.integration.connection.resolve` return a bare string or a structured credential?~~ Resolved: a structured value `{type:"key", key}` (or an OAuth credential). `resolveApiKey` extracts the key from either shape and also tolerates a bare string.
+- ~~`@opencode/plugin` package naming~~ Resolved: the package is `@opencode-ai/plugin` (published as `@opencode-ai/plugin@beta`; no stable 2.x types exist). The server plugin uses its own structural host types in `src/host.ts`.
+- Theme token names differ between the installed 2.0.16 runtime (`text.base`, `text.muted`, `text.feedback.<kind>.base`) and the beta types (`text.default`, `text.subdued`, `text.feedback.<kind>.default`). The TUI picks whichever exists at runtime.

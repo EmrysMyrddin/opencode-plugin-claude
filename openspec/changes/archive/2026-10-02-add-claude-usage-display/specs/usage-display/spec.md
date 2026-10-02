@@ -51,11 +51,19 @@ When extra usage is enabled and any window has status `rejected`, the footer ind
 - **THEN** the footer indicator reads `5h 100% (18:30) · extra $3.20/$50.00`
 
 ### Requirement: Sidebar usage block
-The TUI SHALL add a `Claude usage` block to the session sidebar listing every window in the snapshot, in the order 5h, 7d, then the remaining windows, each with its label, percentage, and `resets <reset>` when known. The block SHALL include an extra-usage line showing `extra off` when extra usage is disabled, or `extra <used>/<limit>` when enabled. The block SHALL NOT be shown when the snapshot state is `unconfigured`.
+The TUI SHALL add a `Claude usage` block to the session sidebar listing every window in the snapshot, in the order 5h, 7d, then the remaining windows, each with its label, a usage bar (`█` for used cells, `░` for remaining cells), its percentage, and `(<reset>)` when known, using the same reset format as the footer. When the sidebar width is known, the bars SHALL stretch to fill it, with labels and percentages padded so that all bars are aligned, and SHALL never be narrower than 4 cells; before the width is known, bars SHALL be 8 cells wide. The block SHALL include an extra-usage line showing `extra off` when extra usage is disabled, or `extra <used>/<limit>` when enabled. The block SHALL NOT be shown when the snapshot state is `unconfigured`.
 
 #### Scenario: Full snapshot
 - **WHEN** the snapshot has 5h at 42% resetting 18:30, 7d at 18% resetting Tue 09:00, and extra usage disabled
-- **THEN** the sidebar block lists `5h 42% resets 18:30`, `7d 18% resets Tue 09:00`, and `extra off`
+- **THEN** the sidebar block lists `5h ███░░░░░ 42% (18:30)`, `7d █░░░░░░░ 18% (Tue 09:00)`, and `extra off`
+
+#### Scenario: Bar fits the sidebar width
+- **WHEN** the sidebar is 36 columns wide and the snapshot has 5h at 50% resetting 18:30 and 7d opus at 100% resetting Tue 09:00
+- **THEN** the rows read `5h      ██████░░░░░ 50% (18:30)` and `7d opus ███████████ 100% (Tue 09:00)`
+
+#### Scenario: Out-of-range utilization
+- **WHEN** the 5h utilization is 1.2 and the 7d utilization is unknown
+- **THEN** the 5h bar is full with `120%` and the 7d bar is empty with `?`
 
 ### Requirement: Degraded states
 When the snapshot state is `error` and window data from an earlier refresh exists, the sidebar block SHALL keep showing that data in the muted color together with `as of <HH:MM>` from the snapshot's read time and the error reason, and the footer indicator SHALL keep showing the last values. When the state is `error` and no window data was ever received, the footer indicator SHALL be hidden and the sidebar block SHALL show `unavailable (<reason>)`. When the read time is more than 5 minutes old, the sidebar SHALL show `as of <HH:MM>` even without an error.
