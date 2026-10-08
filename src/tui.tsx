@@ -1,40 +1,35 @@
 /** @jsxImportSource @opentui/solid */
-import type { Plugin } from "@opencode-ai/plugin/tui"
+import { Plugin } from '@opencode/plugin/tui'
+import { ResolvedTheme } from '@opencode/theme/tui'
 import { createSignal, For, Show } from "solid-js"
-import { footerSegments, sidebarRows, type Severity } from "./format.js"
+import { footerSegments, type Part, sidebarRows, type Severity } from "./format.js"
 import { ClaudeUsage, emptySnapshot, parseSnapshot, type Snapshot } from "./rpc.js"
 
 const CLOCK_TICK_MS = 30_000
 
-type Tone = { base?: unknown; default?: unknown }
-type ThemeShape = {
-  text?: {
-    base?: unknown
-    default?: unknown
-    muted?: unknown
-    subdued?: unknown
-    feedback?: Record<string, Tone | undefined>
-  }
-}
-
 interface ViewProps {
-  theme: unknown
+  theme: ResolvedTheme
   snapshot: () => Snapshot
   now: () => number
 }
 
 // Released hosts name tokens text.base/muted/feedback.<kind>.base; newer builds renamed them to default/subdued.
-function severityColor(theme: unknown, severity: Severity): any {
-  const text = (theme as ThemeShape).text
-  if (!text) return undefined
-  if (severity === "muted") return text.muted ?? text.subdued
-  const tone = text.feedback?.[severity]
-  return tone?.base ?? tone?.default
+function severityColor(theme: ResolvedTheme, severity: Severity): any {
+  if (!theme.text) return undefined
+  if( severity === 'muted') return theme.text.muted
+  return theme.text.feedback?.[severity]?.base
 }
 
-function baseColor(theme: unknown): any {
-  const text = (theme as ThemeShape).text
-  return text?.base ?? text?.default
+function partStyle(theme: ResolvedTheme, severity: Severity, run: Part): { fg?: any; bg?: any } {
+  const color = severityColor(theme, severity)
+  switch (run.style) {
+    case "plain":
+      return { bg: theme.hue.neutral[500], fg: theme.text.action }
+    case "fill":
+      return { bg: color, fg: theme.text.action }
+    case "text":
+      return { fg: color }
+  }
 }
 
 function Footer(props: ViewProps) {
@@ -67,13 +62,18 @@ function Sidebar(props: ViewProps) {
             setWidth(this.width || undefined)
           }}
         >
-          <text fg={baseColor(props.theme)}>
+          <text fg={props.theme.text.base}>
             <b>Claude usage</b>
           </text>
           <For each={list()}>
             {(row) => (
-              <text wrapMode="none" fg={severityColor(props.theme, row.severity)}>
-                {row.text}
+              <text wrapMode="none">
+                <For each={row.parts}>
+                  {(part) => {
+                    const textProps = {style: partStyle(props.theme, row.severity, part), children: part.text}
+                    return part.text.includes('|') ? <b {...textProps}/> : <span {...textProps} />
+                  }}
+                </For>
               </text>
             )}
           </For>

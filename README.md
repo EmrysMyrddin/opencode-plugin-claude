@@ -3,7 +3,7 @@
 An OpenCode V2 plugin that shows your Claude subscription's rate-limit usage in the TUI: a compact indicator next to the prompt and a `Claude usage` block in the session sidebar.
 
 - **Footer**: `5h 42% (18:30)`, plus a segment for any other window at or above 80% or rejected, and `extra $x/$y` when a window is rejected and extra usage is enabled.
-- **Sidebar**: every window (`5h`, `7d`, then the rest) as `5h 42% resets 18:30`, an `extra off` / `extra $a/$b` line, and `as of HH:MM · <reason>` when the data is stale or the last refresh failed. Before any data arrives it shows `loading`, then `unavailable (<reason>)` on failure.
+- **Sidebar**: every window (`5h`, `7d`, then the rest) as `5h ███░┃░░░ 42% (18:30)` with a pace marker (`┃`) at the elapsed-time position; fill past the marker means usage is ahead of an even pace, and cells after it show time left before reset. The marker is hidden when the reset time is unknown or has passed. An `extra off` / `extra $a/$b` line appears when extra usage is enabled or disabled. Before any data arrives it shows `loading`, then `unavailable (<reason>)` on failure; stale data appends `as of HH:MM · <reason>`.
 - **Colors**: muted below 80%, warning from 80%, error at 100% or when a window is `rejected`.
 
 ## Requirements

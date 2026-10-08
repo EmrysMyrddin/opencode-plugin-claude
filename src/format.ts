@@ -1,6 +1,7 @@
+import type {FeedbackKind} from '@opencode/theme/tui'
 import type { ExtraUsage, Snapshot, UsageWindow } from "./rpc.js"
 
-export type Severity = "muted" | "warning" | "error"
+export type Severity = FeedbackKind | 'muted'
 
 export interface Segment {
   text: string
@@ -35,11 +36,34 @@ export function formatPercent(utilization: number | null): string {
 const DEFAULT_BAR_WIDTH = 8
 const MIN_BAR_WIDTH = 4
 
-export function formatBar(utilization: number | null, width = DEFAULT_BAR_WIDTH): string {
-  const filled = utilization === null ? 0 : Math.min(width, Math.max(0, Math.round(utilization * width)))
-  return "█".repeat(filled) + "░".repeat(width - filled)
+const HOUR_MS = 3_600_000
+const WINDOW_LENGTHS: Record<string, number> = {
+  five_hour: 5 * HOUR_MS,
+  seven_day: 7 * 24 * HOUR_MS,
+  seven_day_opus: 7 * 24 * HOUR_MS,
+  seven_day_sonnet: 7 * 24 * HOUR_MS,
 }
 
+/** Index of the bar cell for the elapsed share of the window, or undefined when the share is unknown. */
+export function markerCell(window: UsageWindow, width: number, now: number): number | undefined {
+  const length = WINDOW_LENGTHS[window.type]
+  if (length === undefined || window.resetsAt === null || window.resetsAt <= now) return undefined
+  const elapsed = Math.min(1, Math.max(0, (now - (window.resetsAt - length)) / length))
+  return Math.min(Math.round(elapsed * width), width - 1)
+}
+
+export type PartStyle = "plain" | "fill" | "text"
+
+export type Part = {
+  text: string,
+  style: PartStyle
+}
+
+export type SidebarRow = {
+  severity: Severity
+  parts: Part[]
+}
+  
 export function windowSeverity(window: UsageWindow): Severity {
   if (window.status === "rejected") return "error"
   if (window.utilization === null) return "muted"
@@ -118,14 +142,20 @@ export function footerSegments(snapshot: Snapshot, ctx: FormatContext): Segment[
   return segments
 }
 
-export function sidebarRows(snapshot: Snapshot, ctx: FormatContext): Segment[] | undefined {
+function plainRow(text: string, severity: Severity = "muted"): SidebarRow {
+  return { severity, parts: [ { text, style: 'text' }] }
+}
+
+function bar(width: number, markIndex: number | undefined): string {
+  return Array(width).fill(null).map((_, i) => i === markIndex ? '|' : ' ').join('');
+}
+
+export function sidebarRows(snapshot: Snapshot, ctx: FormatContext): SidebarRow[] | undefined {
   if (snapshot.state === "unconfigured") return undefined
 
   if (snapshot.windows.length === 0) {
-    if (snapshot.state === "error") {
-      return [{ text: `unavailable (${snapshot.error ?? "unknown"})`, severity: "muted" }]
-    }
-    return [{ text: "loading", severity: "muted" }]
+    if (snapshot.state === "error") return [plainRow(`unavailable (${snapshot.error ?? "unknown"})`, 'error')]
+    return [plainRow("loading")]
   }
 
   const degraded = snapshot.state === "error"
@@ -134,27 +164,32 @@ export function sidebarRows(snapshot: Snapshot, ctx: FormatContext): Segment[] |
     label: windowLabel(window.type),
     detail: formatPercent(window.utilization) + (window.resetsAt === null ? "" : ` (${formatTime(window.resetsAt, ctx)})`),
   }))
-  const labelWidth = Math.max(...entries.map((e) => e.label.length))
-  const detailWidth = Math.max(...entries.map((e) => e.detail.length))
+  const labelWidth = Math.max(...entries.map((e) => e.label.length)) + 1
+  const detailWidth = Math.max(...entries.map((e) => e.detail.length)) + 1
   const fitted = ctx.width !== undefined
   const barWidth = fitted ? Math.max(MIN_BAR_WIDTH, ctx.width! - labelWidth - detailWidth - 2) : DEFAULT_BAR_WIDTH
 
-  const rows: Segment[] = entries.map(({ window, label, detail }) => ({
-    text: `${fitted ? label.padEnd(labelWidth) : label} ${formatBar(window.utilization, barWidth)} ${fitted ? detail.padEnd(detailWidth) : detail}`,
-    severity: degraded ? "muted" : windowSeverity(window),
-  }))
+
+  const rows: SidebarRow[] = entries.map(({ window, label, detail }) => {
+    const used = window.utilization === null ? 0 : Math.min(barWidth, Math.max(0, Math.round(window.utilization * barWidth)))
+    const markIndex = markerCell(window, barWidth, ctx.now) ?? -1
+    const parts: Part[] = [
+      { text: fitted ? label.padEnd(labelWidth) : label, style: 'text' },
+      { text: bar(used, markIndex), style: 'fill' },
+      { text: bar(barWidth - used, markIndex - used), style: 'plain' },
+      { text: ' ' + (fitted ? detail.padEnd(detailWidth) : detail), style: 'text'},
+    ]
+    return { severity: windowSeverity(window), parts  }
+  })
 
   if (snapshot.extraUsage) {
-    rows.push({
-      text: snapshot.extraUsage.isEnabled ? formatExtra(snapshot.extraUsage) : "extra off",
-      severity: "muted",
-    })
+    rows.push(plainRow(snapshot.extraUsage.isEnabled ? formatExtra(snapshot.extraUsage) : "extra off"))
   }
 
   const stale = snapshot.readAt !== null && ctx.now - snapshot.readAt > STALE_AFTER_MS
   if (snapshot.readAt !== null && (degraded || stale)) {
     const reason = degraded && snapshot.error ? ` · ${snapshot.error}` : ""
-    rows.push({ text: `as of ${formatTime(snapshot.readAt, ctx)}${reason}`, severity: "muted" })
+    rows.push(plainRow(`as of ${formatTime(snapshot.readAt, ctx)}${reason}`))
   }
 
   return rows

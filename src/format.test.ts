@@ -4,11 +4,13 @@ import {
   formatMoney,
   formatPercent,
   formatTime,
+  markerCell,
   sidebarRows,
   sortWindows,
   windowLabel,
   windowSeverity,
   type FormatContext,
+  type SidebarRow,
 } from "./format.js"
 import type { Snapshot, UsageWindow } from "./rpc.js"
 
@@ -172,85 +174,160 @@ describe("footerSegments", () => {
   })
 })
 
+describe("markerCell", () => {
+  const now = at(2, 16, 0)
+
+  it("places the marker at the elapsed share of the window", () => {
+    expect(markerCell(win("five_hour", 0, at(2, 18, 30)), 8, now)).toBe(4)
+    expect(markerCell(win("seven_day", 0, at(6, 9)), 8, now)).toBe(4)
+    expect(markerCell(win("seven_day_opus", 0, at(6, 9)), 11, now)).toBe(5)
+    expect(markerCell(win("seven_day_sonnet", 0, at(6, 9)), 8, now)).toBe(4)
+  })
+
+  it("clamps to the first and last cell", () => {
+    expect(markerCell(win("five_hour", 0, at(2, 21, 0)), 8, now)).toBe(0)
+    expect(markerCell(win("five_hour", 0, at(2, 16, 10)), 8, now)).toBe(7)
+    expect(markerCell(win("five_hour", 0, at(3, 16, 0)), 8, now)).toBe(0)
+  })
+
+  it("has no marker when the reset has passed, is now, or is unknown", () => {
+    expect(markerCell(win("five_hour", 0, at(2, 15, 0)), 8, now)).toBeUndefined()
+    expect(markerCell(win("five_hour", 0, now), 8, now)).toBeUndefined()
+    expect(markerCell(win("five_hour", 0, null), 8, now)).toBeUndefined()
+  })
+
+  it("has no marker for a window of unknown length", () => {
+    expect(markerCell(win("monthly_thing", 0, at(6, 9)), 8, now)).toBeUndefined()
+  })
+})
+
 describe("sidebarRows", () => {
-  it("lists every window in order, with resets and the extra line", () => {
-    const s = snap({
+  // Friday 16:00, matching the scenarios in the usage-display spec.
+  const friday: FormatContext = { now: at(2, 16, 0), timeZone: "UTC" }
+  const rowSnap = (overrides: Partial<Snapshot> = {}) => snap({ readAt: friday.now, ...overrides })
+
+  const notation = (row: SidebarRow) =>
+    row.runs.map((run) => (run.kind === "markerOnFill" ? run.text.replaceAll("┃", "╋") : run.text)).join("")
+  const lines = (rows: SidebarRow[] | undefined) => rows?.map(notation)
+
+  it("lists every window in order, with resets, markers, and the extra line", () => {
+    const s = rowSnap({
       windows: [win("seven_day", 0.18, at(6, 9)), win("five_hour", 0.42, at(2, 18, 30))],
       extraUsage: { isEnabled: false, used: 0, limit: 0, currency: "USD" },
     })
-    expect(sidebarRows(s, ctx)?.map((r) => r.text)).toEqual([
-      "5h ███░░░░░ 42% (18:30)",
-      "7d █░░░░░░░ 18% (Tue 09:00)",
+    expect(lines(sidebarRows(s, friday))).toEqual([
+      "5h ███░┃░░░ 42% (18:30)",
+      "7d █░░░┃░░░ 18% (Tue 09:00)",
       "extra off",
     ])
   })
 
+  it("splits a row into runs of the same kind", () => {
+    const s = rowSnap({ windows: [win("five_hour", 0.42, at(2, 18, 30))] })
+    expect(sidebarRows(s, friday)?.[0].runs).toEqual([
+      { text: "5h ", kind: "plain" },
+      { text: "███", kind: "fill" },
+      { text: "░", kind: "plain" },
+      { text: "┃", kind: "marker" },
+      { text: "░░░ 42% (18:30)", kind: "plain" },
+    ])
+  })
+
   it("shows extra usage amounts when enabled", () => {
-    const s = snap({
+    const s = rowSnap({
       windows: [win("five_hour", 0.42, null)],
       extraUsage: { isEnabled: true, used: 3.2, limit: 50, currency: "USD" },
     })
-    expect(sidebarRows(s, ctx)?.map((r) => r.text)).toEqual(["5h ███░░░░░ 42%", "extra $3.20/$50.00"])
+    expect(lines(sidebarRows(s, friday))).toEqual(["5h ███░░░░░ 42%", "extra $3.20/$50.00"])
   })
 
   it("omits the extra line when Meridian does not report extra usage", () => {
-    expect(sidebarRows(snap({ windows: [win("five_hour", 0.42, null)] }), ctx)?.map((r) => r.text)).toEqual(["5h ███░░░░░ 42%"])
+    expect(lines(sidebarRows(rowSnap({ windows: [win("five_hour", 0.42, null)] }), friday))).toEqual(["5h ███░░░░░ 42%"])
   })
 
   it("stretches and aligns the bars to the available width", () => {
-    const s = snap({ windows: [win("five_hour", 0.5, at(2, 18, 30)), win("seven_day_opus", 1, at(6, 9))] })
-    const rows = sidebarRows(s, { ...ctx, width: 36 })!.map((r) => r.text)
-    expect(rows).toEqual([
-      "5h      ██████░░░░░ 50% (18:30)     ",
-      "7d opus ███████████ 100% (Tue 09:00)",
+    const s = rowSnap({ windows: [win("five_hour", 0.5, at(2, 18, 30)), win("seven_day_opus", 1, at(6, 9))] })
+    expect(lines(sidebarRows(s, { ...friday, width: 36 }))).toEqual([
+      "5h      ██████┃░░░░ 50% (18:30)     ",
+      "7d opus █████╋█████ 100% (Tue 09:00)",
     ])
   })
 
   it("never shrinks the bar below a minimum", () => {
-    const s = snap({ windows: [win("five_hour", 0.5, null)] })
-    expect(sidebarRows(s, { ...ctx, width: 3 })?.map((r) => r.text)).toEqual(["5h ██░░ 50%"])
+    const s = rowSnap({ windows: [win("five_hour", 0.5, null)] })
+    expect(lines(sidebarRows(s, { ...friday, width: 3 }))).toEqual(["5h ██░░ 50%"])
   })
 
-  it("clamps the bar for out-of-range or unknown utilization", () => {
-    const s = snap({ windows: [win("five_hour", 1.2, null), win("seven_day", null, null)] })
-    expect(sidebarRows(s, ctx)?.map((r) => r.text)).toEqual(["5h ████████ 120%", "7d ░░░░░░░░ ?"])
+  it("clamps the bar for out-of-range or unknown utilization, without markers when no reset is known", () => {
+    const s = rowSnap({ windows: [win("five_hour", 1.2, null), win("seven_day", null, null)] })
+    expect(lines(sidebarRows(s, friday))).toEqual(["5h ████████ 120%", "7d ░░░░░░░░ ?"])
+  })
+
+  it("shows the marker as a notch when usage is ahead of pace", () => {
+    const s = rowSnap({ windows: [win("five_hour", 0.9, at(2, 18, 30), "allowed_warning")] })
+    const [row] = sidebarRows(s, friday)!
+    expect(notation(row)).toBe("5h ████╋██░ 90% (18:30)")
+    expect(row.runs.map((run) => run.kind)).toEqual(["plain", "fill", "markerOnFill", "fill", "plain"])
+  })
+
+  it("keeps the marker on the last cell near the end of the window", () => {
+    const s = rowSnap({ windows: [win("five_hour", 0.1, at(2, 16, 10))] })
+    expect(lines(sidebarRows(s, friday))).toEqual(["5h █░░░░░░┃ 10% (16:10)"])
+  })
+
+  it("hides the marker once the reset time has passed", () => {
+    const s = rowSnap({ windows: [win("five_hour", 0.4, at(2, 15, 0))] })
+    expect(lines(sidebarRows(s, friday))).toEqual(["5h ███░░░░░ 40% (15:00)"])
+  })
+
+  it("hides the marker for a window of unknown length", () => {
+    const s = rowSnap({ windows: [win("monthly_thing", 0.25, at(6, 9))] })
+    expect(lines(sidebarRows(s, friday))).toEqual(["monthly_thing ██░░░░░░ 25% (Tue 09:00)"])
+  })
+
+  it("moves the marker with the clock", () => {
+    const s = rowSnap({ windows: [win("five_hour", 0.1, at(2, 18, 30))] })
+    expect(lines(sidebarRows(s, { now: at(2, 14, 0), timeZone: "UTC" }))).toEqual(["5h █┃░░░░░░ 10% (18:30)"])
+    expect(lines(sidebarRows(s, friday))).toEqual(["5h █░░░┃░░░ 10% (18:30)"])
   })
 
   it("colors rows by severity", () => {
-    const s = snap({ windows: [win("five_hour", 0.85, null, "allowed_warning"), win("seven_day", 0.2, null, "rejected")] })
-    expect(sidebarRows(s, ctx)?.map((r) => r.severity)).toEqual(["warning", "error"])
+    const s = rowSnap({ windows: [win("five_hour", 0.85, null, "allowed_warning"), win("seven_day", 0.2, null, "rejected")] })
+    expect(sidebarRows(s, friday)?.map((r) => r.severity)).toEqual(["warning", "error"])
   })
 
   it("is hidden when unconfigured", () => {
-    expect(sidebarRows(snap({ state: "unconfigured" }), ctx)).toBeUndefined()
+    expect(sidebarRows(rowSnap({ state: "unconfigured" }), friday)).toBeUndefined()
   })
 
   it("shows muted data with as-of and the reason after Meridian stopped", () => {
-    const s = snap({
+    const s = rowSnap({
       state: "error",
       error: "unreachable",
       readAt: at(2, 11, 5),
       windows: [win("five_hour", 0.9, at(2, 18, 30))],
     })
     const rows = sidebarRows(s, ctx)!
-    expect(rows.map((r) => r.text)).toEqual(["5h ███████░ 90% (18:30)", "as of 11:05 · unreachable"])
+    expect(lines(rows)).toEqual(["5h ╋██████░ 90% (18:30)", "as of 11:05 · unreachable"])
     expect(rows.every((r) => r.severity === "muted")).toBe(true)
   })
 
   it("shows unavailable (<reason>) when no data was ever read", () => {
-    expect(sidebarRows(snap({ state: "error", error: "unauthorized", readAt: null }), ctx)).toEqual([
-      { text: "unavailable (unauthorized)", severity: "muted" },
+    expect(sidebarRows(rowSnap({ state: "error", error: "unauthorized", readAt: null }), ctx)).toEqual([
+      { severity: "muted", runs: [{ text: "unavailable (unauthorized)", kind: "plain" }] },
     ])
   })
 
   it("shows as-of without an error when the data is more than 5 minutes old", () => {
-    const old = snap({ readAt: NOW - 5 * 60_000 - 1, windows: [win("five_hour", 0.1, null)] })
-    expect(sidebarRows(old, ctx)?.map((r) => r.text)).toEqual(["5h █░░░░░░░ 10%", "as of 11:54"])
-    const fresh = snap({ readAt: NOW - 5 * 60_000, windows: [win("five_hour", 0.1, null)] })
-    expect(sidebarRows(fresh, ctx)?.map((r) => r.text)).toEqual(["5h █░░░░░░░ 10%"])
+    const old = rowSnap({ readAt: NOW - 5 * 60_000 - 1, windows: [win("five_hour", 0.1, null)] })
+    expect(lines(sidebarRows(old, ctx))).toEqual(["5h █░░░░░░░ 10%", "as of 11:54"])
+    const fresh = rowSnap({ readAt: NOW - 5 * 60_000, windows: [win("five_hour", 0.1, null)] })
+    expect(lines(sidebarRows(fresh, ctx))).toEqual(["5h █░░░░░░░ 10%"])
   })
 
   it("shows a loading row before the first refresh completes", () => {
-    expect(sidebarRows(snap({ state: "loading", readAt: null }), ctx)).toEqual([{ text: "loading", severity: "muted" }])
+    expect(sidebarRows(rowSnap({ state: "loading", readAt: null }), ctx)).toEqual([
+      { severity: "muted", runs: [{ text: "loading", kind: "plain" }] },
+    ])
   })
 })
