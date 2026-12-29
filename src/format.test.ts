@@ -206,8 +206,14 @@ describe("sidebarRows", () => {
   const friday: FormatContext = { now: at(2, 16, 0), timeZone: "UTC" }
   const rowSnap = (overrides: Partial<Snapshot> = {}) => snap({ readAt: friday.now, ...overrides })
 
+  // Bars are drawn with background colors: fill cells as █ (╋ for the marker), remaining cells as ░ (┃ for the marker).
+  const cells = { fill: ["█", "╋"], plain: ["░", "┃"] } as const
   const notation = (row: SidebarRow) =>
-    row.runs.map((run) => (run.kind === "markerOnFill" ? run.text.replaceAll("┃", "╋") : run.text)).join("")
+    row.parts
+      .map(({ text, style }) =>
+        style === "text" ? text : [...text].map((c) => cells[style][c === "|" ? 1 : 0]).join(""),
+      )
+      .join("")
   const lines = (rows: SidebarRow[] | undefined) => rows?.map(notation)
 
   it("lists every window in order, with resets, markers, and the extra line", () => {
@@ -216,20 +222,19 @@ describe("sidebarRows", () => {
       extraUsage: { isEnabled: false, used: 0, limit: 0, currency: "USD" },
     })
     expect(lines(sidebarRows(s, friday))).toEqual([
-      "5h ███░┃░░░ 42% (18:30)",
-      "7d █░░░┃░░░ 18% (Tue 09:00)",
+      "5h███░┃░░░ 42% (18:30)",
+      "7d█░░░┃░░░ 18% (Tue 09:00)",
       "extra off",
     ])
   })
 
-  it("splits a row into runs of the same kind", () => {
+  it("splits a row into label, fill, remaining and detail parts", () => {
     const s = rowSnap({ windows: [win("five_hour", 0.42, at(2, 18, 30))] })
-    expect(sidebarRows(s, friday)?.[0].runs).toEqual([
-      { text: "5h ", kind: "plain" },
-      { text: "███", kind: "fill" },
-      { text: "░", kind: "plain" },
-      { text: "┃", kind: "marker" },
-      { text: "░░░ 42% (18:30)", kind: "plain" },
+    expect(sidebarRows(s, friday)?.[0].parts).toEqual([
+      { text: "5h", style: "text" },
+      { text: "   ", style: "fill" },
+      { text: " |   ", style: "plain" },
+      { text: " 42% (18:30)", style: "text" },
     ])
   })
 
@@ -238,57 +243,57 @@ describe("sidebarRows", () => {
       windows: [win("five_hour", 0.42, null)],
       extraUsage: { isEnabled: true, used: 3.2, limit: 50, currency: "USD" },
     })
-    expect(lines(sidebarRows(s, friday))).toEqual(["5h ███░░░░░ 42%", "extra $3.20/$50.00"])
+    expect(lines(sidebarRows(s, friday))).toEqual(["5h███░░░░░ 42%", "extra $3.20/$50.00"])
   })
 
   it("omits the extra line when Meridian does not report extra usage", () => {
-    expect(lines(sidebarRows(rowSnap({ windows: [win("five_hour", 0.42, null)] }), friday))).toEqual(["5h ███░░░░░ 42%"])
+    expect(lines(sidebarRows(rowSnap({ windows: [win("five_hour", 0.42, null)] }), friday))).toEqual(["5h███░░░░░ 42%"])
   })
 
   it("stretches and aligns the bars to the available width", () => {
     const s = rowSnap({ windows: [win("five_hour", 0.5, at(2, 18, 30)), win("seven_day_opus", 1, at(6, 9))] })
     expect(lines(sidebarRows(s, { ...friday, width: 36 }))).toEqual([
-      "5h      ██████┃░░░░ 50% (18:30)     ",
-      "7d opus █████╋█████ 100% (Tue 09:00)",
+      "5h      █████┃░░░ 50% (18:30)      ",
+      "7d opus ████╋████ 100% (Tue 09:00) ",
     ])
   })
 
   it("never shrinks the bar below a minimum", () => {
     const s = rowSnap({ windows: [win("five_hour", 0.5, null)] })
-    expect(lines(sidebarRows(s, { ...friday, width: 3 }))).toEqual(["5h ██░░ 50%"])
+    expect(lines(sidebarRows(s, { ...friday, width: 3 }))).toEqual(["5h ██░░ 50% "])
   })
 
   it("clamps the bar for out-of-range or unknown utilization, without markers when no reset is known", () => {
     const s = rowSnap({ windows: [win("five_hour", 1.2, null), win("seven_day", null, null)] })
-    expect(lines(sidebarRows(s, friday))).toEqual(["5h ████████ 120%", "7d ░░░░░░░░ ?"])
+    expect(lines(sidebarRows(s, friday))).toEqual(["5h████████ 120%", "7d░░░░░░░░ ?"])
   })
 
-  it("shows the marker as a notch when usage is ahead of pace", () => {
+  it("puts the marker inside the fill when usage is ahead of pace", () => {
     const s = rowSnap({ windows: [win("five_hour", 0.9, at(2, 18, 30), "allowed_warning")] })
     const [row] = sidebarRows(s, friday)!
-    expect(notation(row)).toBe("5h ████╋██░ 90% (18:30)")
-    expect(row.runs.map((run) => run.kind)).toEqual(["plain", "fill", "markerOnFill", "fill", "plain"])
+    expect(notation(row)).toBe("5h████╋██░ 90% (18:30)")
+    expect(row.parts.map((part) => part.style)).toEqual(["text", "fill", "plain", "text"])
   })
 
   it("keeps the marker on the last cell near the end of the window", () => {
     const s = rowSnap({ windows: [win("five_hour", 0.1, at(2, 16, 10))] })
-    expect(lines(sidebarRows(s, friday))).toEqual(["5h █░░░░░░┃ 10% (16:10)"])
+    expect(lines(sidebarRows(s, friday))).toEqual(["5h█░░░░░░┃ 10% (16:10)"])
   })
 
   it("hides the marker once the reset time has passed", () => {
     const s = rowSnap({ windows: [win("five_hour", 0.4, at(2, 15, 0))] })
-    expect(lines(sidebarRows(s, friday))).toEqual(["5h ███░░░░░ 40% (15:00)"])
+    expect(lines(sidebarRows(s, friday))).toEqual(["5h███░░░░░ 40% (15:00)"])
   })
 
   it("hides the marker for a window of unknown length", () => {
     const s = rowSnap({ windows: [win("monthly_thing", 0.25, at(6, 9))] })
-    expect(lines(sidebarRows(s, friday))).toEqual(["monthly_thing ██░░░░░░ 25% (Tue 09:00)"])
+    expect(lines(sidebarRows(s, friday))).toEqual(["monthly_thing██░░░░░░ 25% (Tue 09:00)"])
   })
 
   it("moves the marker with the clock", () => {
     const s = rowSnap({ windows: [win("five_hour", 0.1, at(2, 18, 30))] })
-    expect(lines(sidebarRows(s, { now: at(2, 14, 0), timeZone: "UTC" }))).toEqual(["5h █┃░░░░░░ 10% (18:30)"])
-    expect(lines(sidebarRows(s, friday))).toEqual(["5h █░░░┃░░░ 10% (18:30)"])
+    expect(lines(sidebarRows(s, { now: at(2, 14, 0), timeZone: "UTC" }))).toEqual(["5h█┃░░░░░░ 10% (18:30)"])
+    expect(lines(sidebarRows(s, friday))).toEqual(["5h█░░░┃░░░ 10% (18:30)"])
   })
 
   it("colors rows by severity", () => {
@@ -300,7 +305,7 @@ describe("sidebarRows", () => {
     expect(sidebarRows(rowSnap({ state: "unconfigured" }), friday)).toBeUndefined()
   })
 
-  it("shows muted data with as-of and the reason after Meridian stopped", () => {
+  it("keeps the last data with as-of and the reason after Meridian stopped", () => {
     const s = rowSnap({
       state: "error",
       error: "unreachable",
@@ -308,26 +313,26 @@ describe("sidebarRows", () => {
       windows: [win("five_hour", 0.9, at(2, 18, 30))],
     })
     const rows = sidebarRows(s, ctx)!
-    expect(lines(rows)).toEqual(["5h ╋██████░ 90% (18:30)", "as of 11:05 · unreachable"])
-    expect(rows.every((r) => r.severity === "muted")).toBe(true)
+    expect(lines(rows)).toEqual(["5h╋██████░ 90% (18:30)", "as of 11:05 · unreachable"])
+    expect(rows.map((r) => r.severity)).toEqual(["warning", "muted"])
   })
 
   it("shows unavailable (<reason>) when no data was ever read", () => {
     expect(sidebarRows(rowSnap({ state: "error", error: "unauthorized", readAt: null }), ctx)).toEqual([
-      { severity: "muted", runs: [{ text: "unavailable (unauthorized)", kind: "plain" }] },
+      { severity: "error", parts: [{ text: "unavailable (unauthorized)", style: "text" }] },
     ])
   })
 
   it("shows as-of without an error when the data is more than 5 minutes old", () => {
     const old = rowSnap({ readAt: NOW - 5 * 60_000 - 1, windows: [win("five_hour", 0.1, null)] })
-    expect(lines(sidebarRows(old, ctx))).toEqual(["5h █░░░░░░░ 10%", "as of 11:54"])
+    expect(lines(sidebarRows(old, ctx))).toEqual(["5h█░░░░░░░ 10%", "as of 11:54"])
     const fresh = rowSnap({ readAt: NOW - 5 * 60_000, windows: [win("five_hour", 0.1, null)] })
-    expect(lines(sidebarRows(fresh, ctx))).toEqual(["5h █░░░░░░░ 10%"])
+    expect(lines(sidebarRows(fresh, ctx))).toEqual(["5h█░░░░░░░ 10%"])
   })
 
   it("shows a loading row before the first refresh completes", () => {
     expect(sidebarRows(rowSnap({ state: "loading", readAt: null }), ctx)).toEqual([
-      { severity: "muted", runs: [{ text: "loading", kind: "plain" }] },
+      { severity: "muted", parts: [{ text: "loading", style: "text" }] },
     ])
   })
 })

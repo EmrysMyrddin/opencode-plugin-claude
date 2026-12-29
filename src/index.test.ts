@@ -239,30 +239,18 @@ describe("server plugin", () => {
 
     await cleanup()
     expect(state.signal?.aborted).toBe(true)
-    expect(state.disposed.sort()).toEqual(["model", "rpc"])
+    expect(state.disposed).toEqual(["rpc"])
     fetchStub.mockClear()
     await vi.advanceTimersByTimeAsync(180_000)
     expect(fetchStub).not.toHaveBeenCalled()
   })
 
-  it("prices Meridian models at zero through the registered transform, and not before detection", async () => {
+  it("does not register a model transform", async () => {
     const { ctx, state } = makeHost({ anthropic: local })
     const cleanup = await setup(ctx)
     await flush()
-
-    const editor = fakeEditor()
-    state.transform!(editor)
-    expect(editor.cost("anthropic", "sonnet")).toEqual([{ input: 0, output: 0, cache: { read: 0, write: 0 } }])
-    expect(editor.cost("openai", "gpt")).toEqual(priced())
+    expect(state.transform).toBeUndefined()
     await cleanup()
-
-    const none = makeHost({})
-    const cleanup2 = await setup(none.ctx)
-    await flush()
-    const untouched = fakeEditor()
-    none.state.transform!(untouched)
-    expect(untouched.cost("anthropic", "sonnet")).toEqual(priced())
-    await cleanup2()
   })
 })
 
