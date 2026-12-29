@@ -68,7 +68,7 @@ export async function setup(ctx: HostContext): Promise<() => Promise<void>> {
     return detection
   }
 
-  const pricing = await ctx.model.transform((editor) => zeroMeridianPrices(editor, pricedProviderID))
+  // const pricing = await ctx.model.transform((editor) => zeroMeridianPrices(editor, pricedProviderID))
 
   await detect(true)
 
@@ -83,7 +83,10 @@ export async function setup(ctx: HostContext): Promise<() => Promise<void>> {
     abort.abort()
     poller?.stop()
     poller = undefined
-    await Promise.allSettled([rpc.dispose(), pricing.dispose()])
+    await Promise.allSettled([
+      rpc.dispose(),
+      // pricing.dispose()
+    ])
   }
 }
 
