@@ -2,6 +2,7 @@
   "name": "opencode-claude-usage",
   "version": "0.1.0",
   "description": "Claude subscription usage (via Meridian) in the OpenCode footer and sidebar",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./index.ts",
