@@ -32,7 +32,7 @@ Add the repository path to `plugins` in `~/.config/opencode/opencode.json` (JSON
 {
   "plugins": [
     "/usr/lib/node_modules/@rynfar/meridian/dist/meridian-v2",
-    "/home/valentin/Dev/tools/opencode-claude-plugin"
+    "/path/to/opencode-plugin-claude"
   ]
 }
 ```
